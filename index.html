@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dolgozat előtti gyakorló</title>
+  <style>
+    :root { --bg:#f6f7fb; --card:#fff; --ink:#18202c; --muted:#5c667a; --accent:#2563eb; --ok:#15803d; --bad:#b91c1c; --line:#dce1eb; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--ink); padding:16px; }
+    .wrap { max-width:680px; margin:0 auto; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:14px; }
+    h1 { font-size:1.3rem; margin:0 0 12px; }
+    .row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+    select, button { font:inherit; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--ink); }
+    button { cursor:pointer; min-height:46px; }
+    button.primary { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
+    button.active { border-color:var(--accent); box-shadow:0 0 0 2px #bfdbfe; }
+    button.ok { background:#dcfce7; border-color:var(--ok); color:#14532d; }
+    button.bad { background:#fee2e2; border-color:var(--bad); color:#7f1d1d; }
+    button:disabled { opacity:.75; cursor:default; }
+    .opts { display:grid; gap:10px; margin-top:14px; }
+    .opts button, .pair-col button { text-align:left; width:100%; }
+    .pairs { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+    .pair-col { display:grid; gap:8px; align-content:start; }
+    .muted { color:var(--muted); font-size:.92rem; }
+    .q { font-size:1.15rem; font-weight:650; line-height:1.35; margin:8px 0; }
+    @media (max-width:560px) { .pairs { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>Dolgozat előtti gyakorló</h1>
+    <div class="row">
+      <select id="subject"></select>
+      <select id="topic"></select>
+      <select id="mode">
+        <option value="mc">4 gombos</option>
+        <option value="pair">Párosítós (4-es)</option>
+      </select>
+      <button class="primary" id="startBtn">Indítás</button>
+    </div>
+    <div class="muted" id="status">Betöltés…</div>
+  </div>
+  <div class="card" id="stage" hidden></div>
+</div>
+
+<script>
+const CSV_URL = ""; // Ide jön a Google Táblázat közzétett CSV linkje
+
+const SAMPLE_CSV = `tantargy,temakor,tipus,kerdes,valasz,tipp
+Történelem,Reformkor,evszam,Mikor indult a pozsonyi reformországgyűlés?,1825,Széchenyi ekkor ajánlotta fel jövedelmét
+Történelem,Reformkor,evszam,Mikor adták ki a Hitel című művet?,1830,Széchenyi első nagy reformirata
+Történelem,Reformkor,evszam,Mikor adták át a Lánchidat?,1849,A szabadságharc utáni ősszel
+Történelem,Reformkor,evszam,Mikor fogadták el az áprilisi törvényeket?,1848,V. Ferdinánd szentesítette
+Történelem,Reformkor,fogalom,Mi az örökváltság?,Jobbágyi terhek végleges megváltása,1848-ban kötelező lett
+Történelem,Reformkor,fogalom,Mi a közteherviselés?,Mindenki jövedelme szerint adózik,A nemesi adómentesség vége
+Történelem,Reformkor,fogalom,Mi a cenzúra?,Sajtó előzetes ellenőrzése,A 12 pont eltörölte
+Történelem,Reformkor,fogalom,Mi a népképviselet?,Választott képviselők döntenek,A rendi gyűlés helyett`;
+
+const $ = (id) => document.getElementById(id);
+const norm = (s) => (s || "").trim().toLowerCase();
+const shuffle = (a) => [...a].sort(() => Math.random() - 0.5);
+const esc = (s) => (s || "").replace(/[&<>"']/g, (m) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+
+function parseCSV(text) {
+  const clean = text.replace(/^\uFEFF/, "").trim();
+  const first = clean.split(/\r?\n/)[0] || "";
+  const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ";" : ",";
+  const rows = [];
+  let row = [], cell = "", q = false;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i], nx = clean[i + 1];
+    if (q) {
+      if (ch === '"' && nx === '"') { cell += '"'; i++; }
+      else if (ch === '"') q = false;
+      else cell += ch;
+    } else {
+      if (ch === '"') q = true;
+      else if (ch === sep) { row.push(cell.trim()); cell = ""; }
+      else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && nx === "\n") i++;
+        row.push(cell.trim());
+        if (row.some(Boolean)) rows.push(row);
+        row = []; cell = "";
+      } else cell += ch;
+    }
+  }
+  row.push(cell.trim());
+  if (row.some(Boolean)) rows.push(row);
+  const head = rows.shift().map(norm);
+  return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] || ""])))
+    .filter((x) => x.kerdes && x.valasz);
+}
+
+let allItems = [], queue = [], missed = [], done = 0, total = 0;
+
+function fillFilters() {
+  const subs = [...new Set(allItems.map((x) => x.tantargy || "Általános"))];
+  $("subject").innerHTML = subs.map((s) => `<option>${esc(s)}</option>`).join("");
+  updateTopics();
+}
+
+function updateTopics() {
+  const sub = $("subject").value;
+  const tops = [...new Set(allItems.filter((x) => (x.tantargy || "Általános") === sub).map((x) => x.temakor || "Vegyes"))];
+  $("topic").innerHTML = `<option value="__all__">Minden témakör</option>` + tops.map((t) => `<option>${esc(t)}</option>`).join("");
+}
+
+function filtered() {
+  const sub = $("subject").value, top = $("topic").value;
+  return allItems.filter((x) => (x.tantargy || "Általános") === sub && (top === "__all__" || (x.temakor || "Vegyes") === top));
+}
+
+function startSession() {
+  const items = shuffle(filtered());
+  if (!items.length) return;
+  queue = [...items];
+  missed = [];
+  done = 0;
+  total = items.length;
+  $("stage").hidden = false;
+  $("mode").value === "mc" ? nextMC() : nextPair();
+}
+
+function distractors(item) {
+  const sameType = allItems.filter((x) => x.tantargy === item.tantargy && x.tipus === item.tipus && norm(x.valasz) !== norm(item.valasz));
+  const sameSub = allItems.filter((x) => x.tantargy === item.tantargy && norm(x.valasz) !== norm(item.valasz));
+  const seen = new Set([norm(item.valasz)]), out = [];
+  for (const cand of [...shuffle(sameType), ...shuffle(sameSub)]) {
+    const k = norm(cand.valasz);
+    if (!seen.has(k)) { seen.add(k); out.push(cand.valasz); }
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
+function finishScreen() {
+  $("status").textContent = `Kész: ${done}/${total}`;
+  const retry = missed.length ? `<button class="primary" id="retryBtn">Hibásak újra (${missed.length})</button>` : "";
+  $("stage").innerHTML = `<div class="q">Kör kész.</div>
+    <p class="muted">${missed.length ? `${missed.length} kérdés még bizonytalan.` : "Minden elsőre megvolt."}</p>
+    <div class="row">${retry}<button id="againBtn">Új keverés</button></div>`;
+  if ($("retryBtn")) $("retryBtn").onclick = () => {
+    queue = shuffle(missed); missed = []; done = 0; total = queue.length;
+    $("mode").value === "mc" ? nextMC() : nextPair();
+  };
+  $("againBtn").onclick = startSession;
+}
+
+function nextMC() {
+  if (!queue.length) return finishScreen();
+  const item = queue.shift();
+  const opts = shuffle([item.valasz, ...distractors(item)]);
+  $("status").textContent = `Haladás: ${done}/${total} • Hátravan: ${queue.length + 1}`;
+  $("stage").innerHTML = `
+    <div class="muted">${esc(item.temakor)}</div>
+    <div class="q">${esc(item.kerdes)}</div>
+    <div class="row"><button id="tipBtn" ${item.tipp ? "" : "hidden"}>Tipp</button><span class="muted" id="tipTxt"></span></div>
+    <div class="opts">${opts.map((o) => `<button data-v="${esc(o)}">${esc(o)}</button>`).join("")}</div>
+    <div class="row" style="margin-top:12px"><button class="primary" id="nextBtn" hidden>Következő</button></div>`;
+  $("tipBtn").onclick = () => { $("tipTxt").textContent = item.tipp; $("tipBtn").disabled = true; };
+  $("stage").querySelectorAll(".opts button").forEach((btn) => {
+    btn.onclick = () => {
+      const ok = norm(btn.dataset.v) === norm(item.valasz);
+      $("stage").querySelectorAll(".opts button").forEach((b) => {
+        b.disabled = true;
+        if (norm(b.dataset.v) === norm(item.valasz)) b.classList.add("ok");
+      });
+      if (ok) done++;
+      else {
+        btn.classList.add("bad");
+        if (!missed.includes(item)) missed.push(item);
+        queue.splice(Math.min(2, queue.length), 0, item);
+      }
+      $("nextBtn").hidden = false;
+    };
+  });
+  $("nextBtn").onclick = nextMC;
+}
+
+function nextPair() {
+  if (!queue.length) return finishScreen();
+  const chunk = [];
+  const usedAns = new Set();
+  while (queue.length && chunk.length < 4) {
+    const it = queue.shift();
+    if (!usedAns.has(norm(it.valasz))) { usedAns.add(norm(it.valasz)); chunk.push(it); }
+    else queue.push(it);
+    if (chunk.length && queue.every((x) => usedAns.has(norm(x.valasz)))) break;
+  }
+  let selQ = null, left = chunk.length;
+  $("status").textContent = `Párosítás • Kész: ${done}/${total}`;
+  $("stage").innerHTML = `
+    <div class="muted">Kattints egy kérdésre, aztán a párjára.</div>
+    <div class="pairs">
+      <div class="pair-col" id="qCol">${chunk.map((x, i) => `<button data-q="${i}">${esc(x.kerdes)}</button>`).join("")}</div>
+      <div class="pair-col" id="aCol">${shuffle(chunk.map((x, i) => ({ i, v: x.valasz }))).map((x) => `<button data-a="${x.i}">${esc(x.v)}</button>`).join("")}</div>
+    </div>`;
+  $("qCol").querySelectorAll("button").forEach((b) => {
+    b.onclick = () => {
+      $("qCol").querySelectorAll("button").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      selQ = b;
+    };
+  });
+  $("aCol").querySelectorAll("button").forEach((b) => {
+    b.onclick = () => {
+      if (!selQ) return;
+      if (selQ.dataset.q === b.dataset.a) {
+        selQ.classList.remove("active"); selQ.classList.add("ok"); b.classList.add("ok");
+        selQ.disabled = true; b.disabled = true;
+        selQ = null; done++; left--;
+        if (!left) setTimeout(nextPair, 450);
+      } else {
+        const item = chunk[Number(selQ.dataset.q)];
+        if (!missed.includes(item)) missed.push(item);
+        b.classList.add("bad");
+        setTimeout(() => b.classList.remove("bad"), 450);
+      }
+    };
+  });
+}
+
+(async () => {
+  try {
+    const res = CSV_URL ? await fetch(CSV_URL) : null;
+    if (res && !res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = res ? await res.text() : SAMPLE_CSV;
+    allItems = parseCSV(text);
+    if (!allItems.length) throw new Error("Üres vagy hibás CSV");
+    fillFilters();
+    $("status").textContent = `${allItems.length} kérdés betöltve.`;
+    $("subject").onchange = updateTopics;
+    $("startBtn").onclick = startSession;
+  } catch (err) {
+    $("status").textContent = `Nem sikerült betölteni: ${err.message}`;
+  }
+})();
+</script>
+</body>
+</html>
