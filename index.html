@@ -5,27 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dolgozat előtti gyakorló</title>
   <style>
-    :root { --bg:#f6f7fb; --card:#fff; --ink:#18202c; --muted:#5c667a; --accent:#2563eb; --ok:#15803d; --bad:#b91c1c; --line:#dce1eb; }
+    :root { --bg:#eef3fb; --card:#fff; --ink:#172033; --muted:#5b677d; --accent:#2563eb; --accent2:#0ea5e9; --ok:#15803d; --bad:#b91c1c; --line:#d8e1ef; }
     * { box-sizing: border-box; }
-    body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--ink); padding:16px; }
+    body { margin:0; font-family:system-ui,sans-serif; background:radial-gradient(circle at top,#dbeafe 0%,var(--bg) 52%); color:var(--ink); padding:16px; min-height:100vh; }
     .wrap { max-width:680px; margin:0 auto; }
-    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:14px; }
-    h1 { font-size:1.3rem; margin:0 0 12px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px; margin-bottom:14px; box-shadow:0 10px 28px rgba(23,32,51,.06); }
+    h1 { font-size:1.35rem; margin:0 0 12px; letter-spacing:-.01em; }
     .row { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
-    select, button { font:inherit; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--ink); }
-    button { cursor:pointer; min-height:46px; }
-    button.primary { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
-    button.active { border-color:var(--accent); box-shadow:0 0 0 2px #bfdbfe; }
+    select, button { font:inherit; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--ink); }
+    button { cursor:pointer; min-height:46px; transition:transform .08s ease, border-color .15s ease, background .15s ease; }
+    button:active:not(:disabled) { transform:scale(.99); }
+    button.primary { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; border-color:transparent; font-weight:650; }
+    button.active { border-color:var(--accent); box-shadow:0 0 0 3px #bfdbfe; }
     button.ok { background:#dcfce7; border-color:var(--ok); color:#14532d; }
     button.bad { background:#fee2e2; border-color:var(--bad); color:#7f1d1d; }
-    button:disabled { opacity:.75; cursor:default; }
+    button:disabled { opacity:.8; cursor:default; }
+    .bar { height:8px; background:#e5ecf6; border-radius:999px; overflow:hidden; margin-top:10px; }
+    .bar > i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .25s ease; }
     .opts { display:grid; gap:10px; margin-top:14px; }
     .opts button, .pair-col button { text-align:left; width:100%; }
     .pairs { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
     .pair-col { display:grid; gap:8px; align-content:start; }
     .muted { color:var(--muted); font-size:.92rem; }
-    .q { font-size:1.15rem; font-weight:650; line-height:1.35; margin:8px 0; }
-    @media (max-width:560px) { .pairs { grid-template-columns:1fr; } }
+    .q { font-size:1.18rem; font-weight:700; line-height:1.35; margin:8px 0; }
+    .badge { display:inline-block; padding:4px 10px; border-radius:999px; background:#eff6ff; color:#1d4ed8; font-size:.84rem; font-weight:600; }
+    .scorebox { background:linear-gradient(135deg,#1e3a8a,#2563eb); color:#fff; border-radius:16px; padding:18px; margin:8px 0 14px; }
+    .big { font-size:2.2rem; font-weight:800; line-height:1.1; margin:6px 0; }
+    .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:12px; }
+    .stat { background:rgba(255,255,255,.14); border-radius:12px; padding:10px; }
+    .stat b { display:block; font-size:1.05rem; }
+    @media (max-width:560px) { .pairs, .stats { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
@@ -42,6 +51,7 @@
       <button class="primary" id="startBtn">Indítás</button>
     </div>
     <div class="muted" id="status">Betöltés…</div>
+    <div class="bar"><i id="prog"></i></div>
   </div>
   <div class="card" id="stage" hidden></div>
 </div>
@@ -93,8 +103,15 @@ function parseCSV(text) {
   return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] || ""])))
     .filter((x) => x.kerdes && x.valasz);
 }
+let allItems = [], queue = [], missed = [], retrySet = new Set();
+let done = 0, total = 0, score = 0, streak = 0, attempts = 0, hits = 0, sessionStart = 0;
 
-let allItems = [], queue = [], missed = [], done = 0, total = 0;
+const setProg = () => { $("prog").style.width = `${total ? Math.round((done / total) * 100) : 0}%`; };
+const timeBonus = (sec, max, grace) => Math.round(max * Math.max(0, Math.min(1, 1 - Math.max(0, sec - grace) / 15)));
+const fmtTime = (ms) => {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
 
 function fillFilters() {
   const subs = [...new Set(allItems.map((x) => x.tantargy || "Általános"))];
@@ -113,15 +130,148 @@ function filtered() {
   return allItems.filter((x) => (x.tantargy || "Általános") === sub && (top === "__all__" || (x.temakor || "Vegyes") === top));
 }
 
-function startSession() {
-  const items = shuffle(filtered());
-  if (!items.length) return;
-  queue = [...items];
+function beginRun(items) {
+  queue = shuffle(items);
   missed = [];
-  done = 0;
-  total = items.length;
+  retrySet = new Set();
+  done = 0; total = queue.length; score = 0; streak = 0; attempts = 0; hits = 0;
+  sessionStart = performance.now();
+  setProg();
   $("stage").hidden = false;
   $("mode").value === "mc" ? nextMC() : nextPair();
+}
+
+function startSession() {
+  const items = filtered();
+  if (items.length) beginRun(items);
+}
+
+function distractors(item) {
+  const sameType = allItems.filter((x) => x.tantargy === item.tantargy && x.tipus === item.tipus && norm(x.valasz) !== norm(item.valasz));
+  const sameSub = allItems.filter((x) => x.tantargy === item.tantargy && norm(x.valasz) !== norm(item.valasz));
+  const seen = new Set([norm(item.valasz)]), out = [];
+  for (const cand of [...shuffle(sameType), ...shuffle(sameSub)]) {
+    const k = norm(cand.valasz);
+    if (!seen.has(k)) { seen.add(k); out.push(cand.valasz); }
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
+function finishScreen() {
+  setProg();
+  const acc = attempts ? Math.round((hits / attempts) * 100) : 100;
+  const topLabel = $("topic").value === "__all__" ? "Minden témakör" : $("topic").value;
+  const modeLabel = $("mode").value === "mc" ? "4 gombos" : "Párosítós";
+  $("status").textContent = `Kész: ${done}/${total}`;
+  const retry = missed.length ? `<button class="primary" id="retryBtn">Hibásak újra (${missed.length})</button>` : "";
+  $("stage").innerHTML = `
+    <div class="scorebox">
+      <div>${esc($("subject").value)} • ${esc(topLabel)} • ${modeLabel}</div>
+      <div class="big">${score} pont</div>
+      <div class="stats">
+        <div class="stat"><span>Pontosság</span><b>${acc}%</b></div>
+        <div class="stat"><span>Idő</span><b>${fmtTime(performance.now() - sessionStart)}</b></div>
+        <div class="stat"><span>Bizonytalan</span><b>${missed.length} db</b></div>
+      </div>
+    </div>
+    <div class="row">${retry}<button id="againBtn">Új keverés</button></div>`;
+  if ($("retryBtn")) $("retryBtn").onclick = () => beginRun(missed);
+  $("againBtn").onclick = startSession;
+}
+
+function nextMC() {
+  if (!queue.length) return finishScreen();
+  const item = queue.shift();
+  const opts = shuffle([item.valasz, ...distractors(item)]);
+  const qStart = performance.now();
+  let usedTip = false;
+  $("status").textContent = `Haladás: ${done}/${total} • Pont: ${score}`;
+  $("stage").innerHTML = `
+    <span class="badge">${esc(item.temakor)}</span>
+    <div class="q">${esc(item.kerdes)}</div>
+    <div class="row"><button id="tipBtn" ${item.tipp ? "" : "hidden"}>Tipp</button><span class="muted" id="tipTxt"></span></div>
+    <div class="opts">${opts.map((o) => `<button data-v="${esc(o)}">${esc(o)}</button>`).join("")}</div>
+    <div class="row" style="margin-top:12px"><div class="muted" id="gain"></div><button class="primary" id="nextBtn" hidden>Következő</button></div>`;
+  $("tipBtn").onclick = () => { usedTip = true; $("tipTxt").textContent = item.tipp; $("tipBtn").disabled = true; };
+  $("stage").querySelectorAll(".opts button").forEach((btn) => {
+    btn.onclick = () => {
+      attempts++;
+      const ok = norm(btn.dataset.v) === norm(item.valasz);
+      $("stage").querySelectorAll(".opts button").forEach((b) => {
+        b.disabled = true;
+        if (norm(b.dataset.v) === norm(item.valasz)) b.classList.add("ok");
+      });
+      if (ok) {
+        hits++; done++; setProg();
+        const isRetry = retrySet.has(item);
+        const base = isRetry ? 50 : 100;
+        const tb = usedTip ? 0 : timeBonus((performance.now() - qStart) / 1000, 30, 3);
+        streak = isRetry ? 0 : streak + 1;
+        const sb = isRetry ? 0 : Math.min(30, Math.max(0, (streak - 1) * 10));
+        score += base + tb + sb;
+        $("gain").textContent = `+${base + tb + sb} pont`;
+      } else {
+        streak = 0;
+        btn.classList.add("bad");
+        retrySet.add(item);
+        if (!missed.includes(item)) missed.push(item);
+        queue.splice(Math.min(2, queue.length), 0, item);
+        $("gain").textContent = "+0 pont (visszajön)";
+      }
+      $("status").textContent = `Haladás: ${done}/${total} • Pont: ${score}`;
+      $("nextBtn").hidden = false;
+    };
+  });
+  $("nextBtn").onclick = nextMC;
+}
+
+function nextPair() {
+  if (!queue.length) return finishScreen();
+  const chunk = [];
+  const usedAns = new Set();
+  while (queue.length && chunk.length < 4) {
+    const it = queue.shift();
+    if (!usedAns.has(norm(it.valasz))) { usedAns.add(norm(it.valasz)); chunk.push(it); }
+    else queue.push(it);
+    if (chunk.length && queue.every((x) => usedAns.has(norm(x.valasz)))) break;
+  }
+  let selQ = null, left = chunk.length, pairStart = performance.now();
+  $("status").textContent = `Párosítás: ${done}/${total} • Pont: ${score}`;
+  $("stage").innerHTML = `
+    <div class="muted">Kattints egy kérdésre, aztán a párjára.</div>
+    <div class="pairs">
+      <div class="pair-col" id="qCol">${chunk.map((x, i) => `<button data-q="${i}">${esc(x.kerdes)}</button>`).join("")}</div>
+      <div class="pair-col" id="aCol">${shuffle(chunk.map((x, i) => ({ i, v: x.valasz }))).map((x) => `<button data-a="${x.i}">${esc(x.v)}</button>`).join("")}</div>
+    </div>`;
+  $("qCol").querySelectorAll("button").forEach((b) => {
+    b.onclick = () => {
+      $("qCol").querySelectorAll("button").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      selQ = b;
+    };
+  });
+  $("aCol").querySelectorAll("button").forEach((b) => {
+    b.onclick = () => {
+      if (!selQ) return;
+      attempts++;
+      if (selQ.dataset.q === b.dataset.a) {
+        hits++;
+        score += 60 + timeBonus((performance.now() - pairStart) / 1000, 20, 4);
+        pairStart = performance.now();
+        selQ.classList.remove("active"); selQ.classList.add("ok"); b.classList.add("ok");
+        selQ.disabled = true; b.disabled = true;
+        selQ = null; done++; left--; setProg();
+        $("status").textContent = `Párosítás: ${done}/${total} • Pont: ${score}`;
+        if (!left) setTimeout(nextPair, 450);
+      } else {
+        const item = chunk[Number(selQ.dataset.q)];
+        if (!missed.includes(item)) missed.push(item);
+        b.classList.add("bad");
+        setTimeout(() => b.classList.remove("bad"), 450);
+      }
+    };
+  });
 }
 
 function distractors(item) {
