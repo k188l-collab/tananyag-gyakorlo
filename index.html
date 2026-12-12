@@ -274,18 +274,6 @@ function nextPair() {
   });
 }
 
-function distractors(item) {
-  const sameType = allItems.filter((x) => x.tantargy === item.tantargy && x.tipus === item.tipus && norm(x.valasz) !== norm(item.valasz));
-  const sameSub = allItems.filter((x) => x.tantargy === item.tantargy && norm(x.valasz) !== norm(item.valasz));
-  const seen = new Set([norm(item.valasz)]), out = [];
-  for (const cand of [...shuffle(sameType), ...shuffle(sameSub)]) {
-    const k = norm(cand.valasz);
-    if (!seen.has(k)) { seen.add(k); out.push(cand.valasz); }
-    if (out.length === 3) break;
-  }
-  return out;
-}
-
 (async () => {
   try {
     const res = CSV_URL ? await fetch(CSV_URL) : null;
