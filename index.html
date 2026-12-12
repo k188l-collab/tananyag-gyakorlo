@@ -206,7 +206,7 @@ function nextMC() {
         hits++; done++; setProg();
         const isRetry = retrySet.has(item);
         const base = isRetry ? 50 : 100;
-        const tb = usedTip ? 0 : timeBonus((performance.now() - qStart) / 1000, 30, 3);
+        const tb = usedTip ? 0 : timeBonus((performance.now() - qStart) / 1000, 30, 5);
         streak = isRetry ? 0 : streak + 1;
         const sb = isRetry ? 0 : Math.min(30, Math.max(0, (streak - 1) * 10));
         score += base + tb + sb;
@@ -257,7 +257,7 @@ function nextPair() {
       attempts++;
       if (selQ.dataset.q === b.dataset.a) {
         hits++;
-        score += 60 + timeBonus((performance.now() - pairStart) / 1000, 20, 4);
+        score += 60 + timeBonus((performance.now() - pairStart) / 1000, 20, 5);
         pairStart = performance.now();
         selQ.classList.remove("active"); selQ.classList.add("ok"); b.classList.add("ok");
         selQ.disabled = true; b.disabled = true;
@@ -284,93 +284,6 @@ function distractors(item) {
     if (out.length === 3) break;
   }
   return out;
-}
-
-function finishScreen() {
-  $("status").textContent = `Kész: ${done}/${total}`;
-  const retry = missed.length ? `<button class="primary" id="retryBtn">Hibásak újra (${missed.length})</button>` : "";
-  $("stage").innerHTML = `<div class="q">Kör kész.</div>
-    <p class="muted">${missed.length ? `${missed.length} kérdés még bizonytalan.` : "Minden elsőre megvolt."}</p>
-    <div class="row">${retry}<button id="againBtn">Új keverés</button></div>`;
-  if ($("retryBtn")) $("retryBtn").onclick = () => {
-    queue = shuffle(missed); missed = []; done = 0; total = queue.length;
-    $("mode").value === "mc" ? nextMC() : nextPair();
-  };
-  $("againBtn").onclick = startSession;
-}
-
-function nextMC() {
-  if (!queue.length) return finishScreen();
-  const item = queue.shift();
-  const opts = shuffle([item.valasz, ...distractors(item)]);
-  $("status").textContent = `Haladás: ${done}/${total} • Hátravan: ${queue.length + 1}`;
-  $("stage").innerHTML = `
-    <div class="muted">${esc(item.temakor)}</div>
-    <div class="q">${esc(item.kerdes)}</div>
-    <div class="row"><button id="tipBtn" ${item.tipp ? "" : "hidden"}>Tipp</button><span class="muted" id="tipTxt"></span></div>
-    <div class="opts">${opts.map((o) => `<button data-v="${esc(o)}">${esc(o)}</button>`).join("")}</div>
-    <div class="row" style="margin-top:12px"><button class="primary" id="nextBtn" hidden>Következő</button></div>`;
-  $("tipBtn").onclick = () => { $("tipTxt").textContent = item.tipp; $("tipBtn").disabled = true; };
-  $("stage").querySelectorAll(".opts button").forEach((btn) => {
-    btn.onclick = () => {
-      const ok = norm(btn.dataset.v) === norm(item.valasz);
-      $("stage").querySelectorAll(".opts button").forEach((b) => {
-        b.disabled = true;
-        if (norm(b.dataset.v) === norm(item.valasz)) b.classList.add("ok");
-      });
-      if (ok) done++;
-      else {
-        btn.classList.add("bad");
-        if (!missed.includes(item)) missed.push(item);
-        queue.splice(Math.min(2, queue.length), 0, item);
-      }
-      $("nextBtn").hidden = false;
-    };
-  });
-  $("nextBtn").onclick = nextMC;
-}
-
-function nextPair() {
-  if (!queue.length) return finishScreen();
-  const chunk = [];
-  const usedAns = new Set();
-  while (queue.length && chunk.length < 4) {
-    const it = queue.shift();
-    if (!usedAns.has(norm(it.valasz))) { usedAns.add(norm(it.valasz)); chunk.push(it); }
-    else queue.push(it);
-    if (chunk.length && queue.every((x) => usedAns.has(norm(x.valasz)))) break;
-  }
-  let selQ = null, left = chunk.length;
-  $("status").textContent = `Párosítás • Kész: ${done}/${total}`;
-  $("stage").innerHTML = `
-    <div class="muted">Kattints egy kérdésre, aztán a párjára.</div>
-    <div class="pairs">
-      <div class="pair-col" id="qCol">${chunk.map((x, i) => `<button data-q="${i}">${esc(x.kerdes)}</button>`).join("")}</div>
-      <div class="pair-col" id="aCol">${shuffle(chunk.map((x, i) => ({ i, v: x.valasz }))).map((x) => `<button data-a="${x.i}">${esc(x.v)}</button>`).join("")}</div>
-    </div>`;
-  $("qCol").querySelectorAll("button").forEach((b) => {
-    b.onclick = () => {
-      $("qCol").querySelectorAll("button").forEach((x) => x.classList.remove("active"));
-      b.classList.add("active");
-      selQ = b;
-    };
-  });
-  $("aCol").querySelectorAll("button").forEach((b) => {
-    b.onclick = () => {
-      if (!selQ) return;
-      if (selQ.dataset.q === b.dataset.a) {
-        selQ.classList.remove("active"); selQ.classList.add("ok"); b.classList.add("ok");
-        selQ.disabled = true; b.disabled = true;
-        selQ = null; done++; left--;
-        if (!left) setTimeout(nextPair, 450);
-      } else {
-        const item = chunk[Number(selQ.dataset.q)];
-        if (!missed.includes(item)) missed.push(item);
-        b.classList.add("bad");
-        setTimeout(() => b.classList.remove("bad"), 450);
-      }
-    };
-  });
 }
 
 (async () => {
