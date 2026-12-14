@@ -34,6 +34,9 @@
     .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:12px; }
     .stat { background:rgba(255,255,255,.14); border-radius:12px; padding:10px; }
     .stat b { display:block; font-size:1.05rem; }
+    input[type="text"] { font: inherit; padding: 10px 12px; border-radius: 12px; border: 1px solid #d8e1ef; background: #fff; min-height: 46px; width: 100%; max-width: 240px; }
+    input.ok { background: #dcfce7; border-color: #15803d; color: #14532d; }
+    input.bad { background: #fee2e2; border-color: #b91c1c; color: #7f1d1d; }
     @media (max-width:560px) { .pairs, .stats { grid-template-columns:1fr; } }
   </style>
 </head>
@@ -131,6 +134,15 @@ function filtered() {
   return allItems.filter((x) => (x.tantargy || "Általános") === sub && (top === "__all__" || (x.temakor || "Vegyes") === top));
 }
 
+function filtered() {
+  const sub = $("subject").value, top = $("topic").value, mode = $("mode").value;
+  return allItems.filter((x) =>
+    (x.tantargy || "Általános") === sub &&
+    (top === "__all__" || (x.temakor || "Vegyes") === top) &&
+    (mode !== "year" || norm(x.tipus) === "evszam")
+  );
+}
+
 function beginRun(items) {
   queue = shuffle(items);
   missed = [];
@@ -139,12 +151,16 @@ function beginRun(items) {
   sessionStart = performance.now();
   setProg();
   $("stage").hidden = false;
-  $("mode").value === "mc" ? nextMC() : nextPair();
+  const mode = $("mode").value;
+  if (mode === "mc") nextMC();
+  else if (mode === "pair") nextPair();
+  else nextYear();
 }
 
 function startSession() {
   const items = filtered();
   if (items.length) beginRun(items);
+  else $("status").textContent = "Nincs megjeleníthető kérdés (évszám) ebben a témakörben.";
 }
 
 function distractors(item) {
@@ -163,7 +179,7 @@ function finishScreen() {
   setProg();
   const acc = attempts ? Math.round((hits / attempts) * 100) : 100;
   const topLabel = $("topic").value === "__all__" ? "Minden témakör" : $("topic").value;
-  const modeLabel = $("mode").value === "mc" ? "4 gombos" : "Párosítós";
+  const modeLabel = { mc: "4 gombos", pair: "Párosítós", year: "Évszám beírós" }[$("mode").value];
   $("status").textContent = `Kész: ${done}/${total}`;
   const retry = missed.length ? `<button class="primary" id="retryBtn">Hibásak újra (${missed.length})</button>` : "";
   $("stage").innerHTML = `
