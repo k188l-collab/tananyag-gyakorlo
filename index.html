@@ -130,11 +130,6 @@ function updateTopics() {
 }
 
 function filtered() {
-  const sub = $("subject").value, top = $("topic").value;
-  return allItems.filter((x) => (x.tantargy || "Általános") === sub && (top === "__all__" || (x.temakor || "Vegyes") === top));
-}
-
-function filtered() {
   const sub = $("subject").value, top = $("topic").value, mode = $("mode").value;
   return allItems.filter((x) =>
     (x.tantargy || "Általános") === sub &&
@@ -243,11 +238,64 @@ function nextMC() {
   $("nextBtn").onclick = nextMC;
 }
 
-function askYear(entry, onDone) {
-  const cleanYear = (v) => String(v).replace(/\.$/, "").trim();
-  const box = document.getElementById("stage");
-  box.innerHTML = `<p>${entry.kerdes}</p><input id="yrIn" inputmode="numeric"><button id="chk">OK</button>`;
-  document.getElementById("chk").onclick = () => onDone(cleanYear(yrIn.value) === cleanYear(entry.valasz));
+function nextYear() {
+  if (!queue.length) return finishScreen();
+  const item = queue.shift();
+  const qStart = performance.now();
+  let usedTip = false, checked = false;
+  const cleanYr = (v) => String(v).replace(/[–—]/g, "-").replace(/\.$/, "").replace(/\s+/g, "");
+
+  $("status").textContent = `Haladás: ${done}/${total} • Pont: ${score}`;
+  $("stage").innerHTML = `
+    <span class="badge">${esc(item.temakor)}</span>
+    <div class="q">${esc(item.kerdes)}</div>
+    <div class="row"><button id="tipBtn" ${item.tipp ? "" : "hidden"}>Tipp</button><span class="muted" id="tipTxt"></span></div>
+    <div class="row" style="margin-top:14px">
+      <input type="text" id="yrIn" inputmode="numeric" placeholder="Évszám…" autocomplete="off">
+      <button class="primary" id="chkBtn">Ellenőrzés</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <div class="muted" id="gain"></div>
+      <button class="primary" id="nextBtn" hidden>Következő</button>
+    </div>`;
+
+  const inp = $("yrIn");
+  inp.focus();
+  $("tipBtn").onclick = () => { usedTip = true; $("tipTxt").textContent = item.tipp; $("tipBtn").disabled = true; inp.focus(); };
+
+  const check = () => {
+    if (checked || !inp.value.trim()) return;
+    checked = true;
+    attempts++;
+    inp.disabled = true;
+    $("chkBtn").disabled = true;
+    const ok = cleanYr(inp.value) === cleanYr(item.valasz);
+
+    if (ok) {
+      inp.classList.add("ok");
+      hits++; done++; setProg();
+      const isRetry = retrySet.has(item);
+      const base = isRetry ? 50 : 100;
+      const tb = usedTip ? 0 : timeBonus((performance.now() - qStart) / 1000, 30, 5);
+      streak = isRetry ? 0 : streak + 1;
+      const sb = isRetry ? 0 : Math.min(30, Math.max(0, (streak - 1) * 10));
+      score += base + tb + sb;
+      $("gain").textContent = `+${base + tb + sb} pont`;
+    } else {
+      inp.classList.add("bad");
+      streak = 0;
+      retrySet.add(item);
+      if (!missed.includes(item)) missed.push(item);
+      queue.splice(Math.min(2, queue.length), 0, item);
+      $("gain").textContent = `Helyes válasz: ${item.valasz} (visszajön)`;
+    }
+    $("status").textContent = `Haladás: ${done}/${total} • Pont: ${score}`;
+    $("nextBtn").hidden = false;
+  };
+
+  $("chkBtn").onclick = check;
+  inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); check(); } };
+  $("nextBtn").onclick = nextYear;
 }
 
 function nextPair() {
