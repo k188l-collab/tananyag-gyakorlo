@@ -46,6 +46,7 @@
       <select id="topic"></select>
       <select id="mode">
         <option value="mc">4 gombos</option>
+        <option value="year">Évszám beírós</option>
         <option value="pair">Párosítós (4-es)</option>
       </select>
       <button class="primary" id="startBtn">Indítás</button>
@@ -224,6 +225,13 @@ function nextMC() {
     };
   });
   $("nextBtn").onclick = nextMC;
+}
+
+function askYear(entry, onDone) {
+  const cleanYear = (v) => String(v).replace(/\.$/, "").trim();
+  const box = document.getElementById("stage");
+  box.innerHTML = `<p>${entry.kerdes}</p><input id="yrIn" inputmode="numeric"><button id="chk">OK</button>`;
+  document.getElementById("chk").onclick = () => onDone(cleanYear(yrIn.value) === cleanYear(entry.valasz));
 }
 
 function nextPair() {
